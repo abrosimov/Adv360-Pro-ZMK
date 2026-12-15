@@ -41,9 +41,16 @@ Combos and other position-dependent features need exact matrix key positions —
 
 ### Keymap structure
 
-Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 Kp` (keypad), `2 Fn`, `3 Mod`, `4 Red`, `5 Purple`. Layers `6 Cyan` and `7 Yellow` remain `status = "reserved"` (placeholders holding an index/colour slot, not populated). The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo`/`&tog` referencing these indices, so **renumbering or reordering layers breaks the `&mo N` / `&tog N` references** scattered through every layer. Red/Purple are currently all-`&trans` and have no access key — unreachable until an `&mo 4`/`&tog 4` (etc.) is bound somewhere.
+Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 MirrorL`, `2 MirrorR`, `3 Mod`, `4 Nav`, `5 Sym`, `6 Brackets`, `7 Punct`, `8 Num`, `9 Mouse`. The full design (what each layer holds, how it is reached, how it behaves) is in `docs/layers-v2.pdf`. The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo` referencing these indices (in bindings, in the `lt_ent` hold-tap and in `combos`), so **renumbering or reordering layers breaks those references**. Mirror layers sit low on purpose: Sym/Nav/Mouse etc. stack above them.
 
-Custom behaviours defined inline: `hm` (homerow mods, hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
+How layers are reached (all momentary — hold only, no toggles or one-shots):
+- Thumbs: Sym = left big inner key and right Enter (`&lt_ent`: tap Enter, hold Sym, no repeat); Punct = both small upper keys; Nav = both small lower keys.
+- Inner columns: row 1 Mod, row 2 a second Shift, row 3 Brackets — same on both halves.
+- Combos (`combos` node, 40 ms): Alt+Cmd (63+64 / 71+72) → MirrorL / MirrorR; Ctrl+Esc thumb pair (35+36 / 37+38) → Mouse; Punct+Nav small thumbs (52+67 / 53+68) → Num.
+
+Mirror layers are a positional copy of the other half of Base (left position N ↔ its mirror on the right, thumbs included). When Base changes, update the matching key in MirrorL / MirrorR too.
+
+Custom behaviours defined inline: `hm` (homerow mods, hold-tap, unused), `lt_ent` (Enter/Sym hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
 
 ## `config/version.dtsi` is generated — do not edit
 
