@@ -41,14 +41,14 @@ Combos and other position-dependent features need exact matrix key positions —
 
 ### Keymap structure
 
-Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 MirrorL`, `2 MirrorR`, `3 Mod`, `4 Nav`, `5 Sym`, `6 Brackets`, `7 Punct`, `8 Num`, `9 Mouse`. The full design (what each layer holds, how it is reached, how it behaves) is in `docs/layers-v2.pdf`. The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo` referencing these indices (in bindings, in the `lt_ent` hold-tap and in `combos`), so **renumbering or reordering layers breaks those references**. Mirror layers sit low on purpose: Sym/Nav/Mouse etc. stack above them.
+Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 Swap`, `2 Punct`, `3 Mod`, `4 Nav`, `5 Sym`, `6 Brackets`, `7 Num`, `8 Mouse`, `9 SymSwap`, `10 NumSwap`. The full design (what each layer holds, how it is reached, how it behaves) is in `docs/layers-v2.pdf`. The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo` referencing these indices (in bindings, in the `lt_ent` hold-tap, in `combos` and in `conditional_layers`), so **renumbering or reordering layers breaks those references**. Swap sits low on purpose: Sym/Nav/Mouse etc. stack above it.
 
 How layers are reached (all momentary — hold only, no toggles or one-shots):
 - Thumbs: Sym = left big inner key and right Enter (`&lt_ent`: tap Enter, hold Sym, no repeat); Punct = both small upper keys; Nav = both small lower keys.
 - Inner columns: row 1 Mod, row 2 a second Shift, row 3 Brackets — same on both halves.
-- Combos (`combos` node, 40 ms): Alt+Cmd (63+64 / 71+72) → MirrorL / MirrorR; Ctrl+Esc thumb pair (35+36 / 37+38) → Mouse; Punct+Nav small thumbs (52+67 / 53+68) → Num.
+- Combos (`combos` node, 40 ms): Alt+Cmd (63+64 or 71+72) → Swap; Ctrl+Esc thumb pair (35+36 / 37+38) → Mouse; Punct+Nav small thumbs (52+67 / 53+68) → Num.
 
-Mirror layers are a positional copy of the other half of Base (left position N ↔ its mirror on the right, thumbs included). When Base changes, update the matching key in MirrorL / MirrorR too.
+Swap is Base with both halves traded positionally (left position N ↔ its mirror on the right, thumbs included). `conditional_layers` turn Swap+Sym into SymSwap and Swap+Num into NumSwap, the same swap applied to those layers; Nav, Brackets, Punct and Mouse already hold the same set on both halves and have no twin. When Base, Sym or Num change, update the matching keys in Swap / SymSwap / NumSwap too.
 
 Custom behaviours defined inline: `hm` (homerow mods, hold-tap, unused), `lt_ent` (Enter/Sym hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
 
