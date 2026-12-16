@@ -29,6 +29,16 @@
             require-prior-idle-ms = <150>;
             bindings = <&mo>, <&kp>;
         };
+
+        // Delete (forward) on tap, Sym layer on hold. Any key pressed while it is held
+        // means Sym, so a stray Delete can only come from a lone short tap. No repeat.
+        lt_del: layer_tap_delete {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            flavor = "hold-preferred";
+            tapping-term-ms = <200>;
+            bindings = <&mo>, <&kp>;
+        };
     };
 
     combos {
@@ -98,7 +108,7 @@
 &kp TAB   &kp Q      &kp W         &kp E         &kp R           &kp T      &kp LSHFT        &kp RSHFT    &kp Y       &kp U         &kp I            &kp O           &kp P       &kp LBKT
 &kp CAPSLOCK    &kp A         &kp S           &kp D      &kp F            &kp G          &mo 6       &kp LCTRL  &kp ESCAPE      &kp ESCAPE  &kp RCTRL      &mo 6         &kp H         &kp J           &kp K      &kp L            &kp SEMI       &kp SQT
 &kp LSHFT  &kp Z     &kp X      &kp C           &kp V       &kp B          &mo 2       &mo 2       &kp N      &kp M      &kp COMMA       &kp DOT    &kp FSLH  &kp RSHFT
-&none   &kp GRAVE  &none   &kp LEFT_ALT   &kp LCMD      &kp BSPC   &mo 5            &mo 4       &mo 4   &lt_ent 5 ENTER  &kp SPACE      &kp RCMD  &kp RIGHT_ALT  &none   &kp RBKT   &none
+&none   &kp GRAVE  &none   &kp LEFT_ALT   &kp LCMD      &kp BSPC   &lt_del 5 DEL    &mo 4       &mo 4   &lt_ent 5 ENTER  &kp SPACE      &kp RCMD  &kp RIGHT_ALT  &none   &kp RBKT   &none
             >;
         };
 
@@ -109,7 +119,7 @@
 &kp LBKT  &kp P      &kp O         &kp I         &kp U           &kp Y      &kp RSHFT        &kp LSHFT    &kp T       &kp R         &kp E            &kp W           &kp Q       &kp TAB
 &kp SQT         &kp SEMI      &kp L           &kp K      &kp J            &kp H          &mo 6       &kp RCTRL  &kp ESCAPE      &kp ESCAPE  &kp LCTRL      &mo 6         &kp G         &kp F           &kp D      &kp S            &kp A          &kp CAPSLOCK
 &kp RSHFT  &kp FSLH  &kp DOT    &kp COMMA       &kp M       &kp N          &mo 2       &mo 2       &kp B      &kp V      &kp C           &kp X      &kp Z     &kp LSHFT
-&none   &kp RBKT   &none   &kp RIGHT_ALT  &kp RCMD      &kp SPACE  &lt_ent 5 ENTER  &mo 4       &mo 4   &mo 5            &kp BSPC       &kp LCMD  &kp LEFT_ALT   &none   &kp GRAVE  &none
+&none   &kp RBKT   &none   &kp RIGHT_ALT  &kp RCMD      &kp SPACE  &lt_ent 5 ENTER  &mo 4       &mo 4   &lt_del 5 DEL    &kp BSPC       &kp LCMD  &kp LEFT_ALT   &none   &kp GRAVE  &none
             >;
         };
 
