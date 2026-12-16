@@ -50,6 +50,8 @@ How layers are reached (all momentary — hold only, no toggles or one-shots):
 
 Swap is Base with both halves traded positionally (left position N ↔ its mirror on the right, thumbs included). `conditional_layers` turn Swap+Sym into SymSwap and Swap+Num into NumSwap, the same swap applied to those layers; Nav, Brackets, Punct and Mouse already hold the same set on both halves and have no twin. When Base, Sym or Num change, update the matching keys in Swap / SymSwap / NumSwap too.
 
+Symbols in Sym, Brackets and Punct (and so SymSwap) are sent as `&kp RA(...)` — Right Option + US keycode. This relies on the custom macOS layouts EN-Prog / RU-Prog (kept in the user's ansible repo), where Option(+Shift)+key prints the US symbol in both English and Russian. Without those layouts, these keys print macOS Option characters. Num, Nav and Mouse send plain keycodes.
+
 Custom behaviours defined inline: `hm` (homerow mods, hold-tap, unused), `lt_ent` (Enter/Sym hold-tap), `lt_del` (Delete/Sym hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
 
 ## `config/version.dtsi` is generated — do not edit
