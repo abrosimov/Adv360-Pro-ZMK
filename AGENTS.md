@@ -44,7 +44,7 @@ Combos and other position-dependent features need exact matrix key positions —
 Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 Swap`, `2 Punct`, `3 Mod`, `4 Nav`, `5 Sym`, `6 Brackets`, `7 Num`, `8 Mouse`, `9 SymSwap`, `10 NumSwap`. The full design (what each layer holds, how it is reached, how it behaves) is in `docs/layers-v2.pdf`. The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo` referencing these indices (in bindings, in the `lt_ent` / `lt_del` hold-taps, in `combos` and in `conditional_layers`), so **renumbering or reordering layers breaks those references**. Swap sits low on purpose: Sym/Nav/Mouse etc. stack above it.
 
 How layers are reached (all momentary — hold only, no toggles or one-shots):
-- Thumbs: Sym = both big inner keys, as hold-taps that never repeat: left `&lt_del` (tap Delete, hold-preferred — any key pressed while held means Sym) and right `&lt_ent` (tap Enter, balanced, 150 ms prior-idle). Punct = both small upper keys (and inner row 2); Nav = both small lower keys.
+- Thumbs: Sym = both big inner keys, as hold-taps that never repeat: left `&lt_del` (tap Delete, hold-preferred — any key pressed while held means Sym) and right `&lt_ent` (tap Enter, balanced — Sym is decided when the other key is released). Punct = both small upper keys (and inner row 2); Nav = both small lower keys.
 - Inner columns: row 1 Mod, row 2 Punct (also on the small upper thumbs), row 3 Brackets — same on both halves.
 - Combos (`combos` node, 40 ms): Alt+Cmd (63+64 or 71+72) → Swap; Ctrl+Esc thumb pair (35+36 / 37+38) → Mouse; Punct+Nav small thumbs (52+67 / 53+68) → Num.
 
