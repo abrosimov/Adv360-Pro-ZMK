@@ -41,9 +41,16 @@ Combos and other position-dependent features need exact matrix key positions —
 
 ### Keymap structure
 
-Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 Kp` (keypad), `2 Fn`, `3 Mod`, `4 Red`, `5 Purple`. Layers `6 Cyan` and `7 Yellow` remain `status = "reserved"` (placeholders holding an index/colour slot, not populated). The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo`/`&tog` referencing these indices, so **renumbering or reordering layers breaks the `&mo N` / `&tog N` references** scattered through every layer. Red/Purple are currently all-`&trans` and have no access key — unreachable until an `&mo 4`/`&tog 4` (etc.) is bound somewhere.
+Layers in `config/adv360.keymap` (index → `display-name`): `0 Base`, `1 Swap`, `2 Punct`, `3 Mod`, `4 Nav`, `5 Sym`, `6 Brackets`, `7 Num`, `8 Mouse`, `9 SymSwap`, `10 NumSwap`. The full design (what each layer holds, how it is reached, how it behaves) is in `docs/layers-v2.pdf`. The layer's colour comes from its **index**, per the table in `README.md` (index 4 = red, 5 = magenta/purple), not from its `display-name`. Layer switching uses `&mo` referencing these indices (in bindings, in the `lt_ent` / `lt_del` hold-taps, in `combos` and in `conditional_layers`), so **renumbering or reordering layers breaks those references**. Swap sits low on purpose: Sym/Nav/Mouse etc. stack above it.
 
-Custom behaviours defined inline: `hm` (homerow mods, hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
+How layers are reached (all momentary — hold only, no toggles or one-shots):
+- Thumbs: Sym = both big inner keys, as hold-taps that never repeat: left `&lt_del` (tap Delete, hold-preferred — any key pressed while held means Sym) and right `&lt_ent` (tap Enter, balanced — Sym is decided when the other key is released). Punct = both small upper keys (and inner row 2); Nav = both small lower keys.
+- Inner columns: row 1 Mod, row 2 Punct (also on the small upper thumbs), row 3 Brackets — same on both halves.
+- Combos (`combos` node, 40 ms): Alt+Cmd (63+64 or 71+72) → Swap; Ctrl+Esc thumb pair (35+36 / 37+38) → Mouse; Punct+Nav small thumbs (52+67 / 53+68) → Num.
+
+Swap is Base with both halves traded positionally (left position N ↔ its mirror on the right, thumbs included). `conditional_layers` turn Swap+Sym into SymSwap and Swap+Num into NumSwap, the same swap applied to those layers; Nav, Brackets, Punct and Mouse already hold the same set on both halves and have no twin. When Base, Sym or Num change, update the matching keys in Swap / SymSwap / NumSwap too.
+
+Custom behaviours defined inline: `hm` (homerow mods, hold-tap, unused), `lt_ent` (Enter/Sym hold-tap), `lt_del` (Delete/Sym hold-tap) and `macro_ver` (the version macro, see below). `config/macros.dtsi` holds additional macros, `#include`d into the `behaviors` block.
 
 ## `config/version.dtsi` is generated — do not edit
 
