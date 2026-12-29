@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -48,7 +49,10 @@ NO_COMMIT: Final = "xxxxxx"
 FIRMWARE_NAME: Final = re.compile(
     r"(?P<timestamp>\d{12})-(?P<commit>[0-9a-f]{4,40}|x{6})-(?P<half>left|right)(?P<clique>-clique)?\.uf2"
 )
-LAYER_KEY: Final = re.compile(r"  (?P<name>[^\s-].*|-\S.*):")
+# A layer of plain keys is written inline as a flow sequence that may wrap onto further lines.
+LAYER_KEY: Final = re.compile(
+    r"  (?P<name>'(?:[^']|'')*'|\"(?:[^\"\\]|\\.)*\"|(?:[^\s'\"-]|-\S)(?:[^:]|:\S)*):(?: \[.*)?"
+)
 UNSAFE_FILE_CHARS: Final = re.compile(r"[^A-Za-z0-9_-]+")
 
 BOOTLOADER_PROMPTS: Final[Mapping[Half, str]] = {
@@ -170,19 +174,34 @@ def select_single_file(path: Path, choice: HalfChoice | None) -> tuple[Firmware,
     return (firmware,)
 
 
+def firmware_members(
+    archive: Path, members: Iterable[zipfile.ZipInfo]
+) -> tuple[zipfile.ZipInfo, ...]:
+    # Members land flat, and APFS is case-insensitive, so names are compared casefolded.
+    chosen: dict[str, zipfile.ZipInfo] = {}
+    for member in members:
+        name = Path(member.filename).name
+        if member.is_dir() or not name.endswith((".uf2", ".keymap")):
+            continue
+        if member.file_size > MAX_ZIP_MEMBER_BYTES:
+            raise FirmwareSelectionError(f"{member.filename} in {archive.name} is too large")
+        earlier = chosen.get(name.casefold())
+        if earlier is not None:
+            raise FirmwareSelectionError(
+                f"{archive.name} holds several members named {name} "
+                f"({earlier.filename}, {member.filename}); unpack it and pass one file"
+            )
+        chosen[name.casefold()] = member
+    return tuple(chosen.values())
+
+
 def extract_firmware_zip(archive: Path, destination: Path) -> Path:
     try:
         with zipfile.ZipFile(archive) as bundle:
-            for member in bundle.infolist():
-                name = Path(member.filename).name
-                if member.is_dir() or not name.endswith((".uf2", ".keymap")):
-                    continue
-                if member.file_size > MAX_ZIP_MEMBER_BYTES:
-                    raise FirmwareSelectionError(
-                        f"{member.filename} in {archive.name} is too large"
-                    )
-                (destination / name).write_bytes(bundle.read(member))
-    except (zipfile.BadZipFile, OSError) as err:
+            for member in firmware_members(archive, bundle.infolist()):
+                (destination / Path(member.filename).name).write_bytes(bundle.read(member))
+    # RuntimeError covers encrypted members and NotImplementedError (unsupported compression).
+    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, OSError) as err:
         raise FirmwareSelectionError(f"cannot read {archive}: {err}") from err
     return destination
 
@@ -300,6 +319,8 @@ def resolve_keymap(firmware: Firmware, history: KeymapHistory) -> Keymap | Skipp
         pass
     except OSError as err:
         return Skipped(f"cannot read the keymap snapshot {snapshot}: {err}")
+    except UnicodeDecodeError as err:
+        return Skipped(f"the keymap snapshot {snapshot} is not UTF-8 text ({err})")
     try:
         return Keymap(sha, "git", history.keymap_at(sha))
     except KeymapLookupError as err:
@@ -359,7 +380,10 @@ class KeymapRenderer:
             parsed = Path(work) / "keymap.yaml"
             source.write_text(keymap_text, encoding="utf-8")
             self.__keymap(["parse", "-z", str(source), "-o", str(parsed)], KEYMAP_PARSE_TIMEOUT_S)
-            names = parse_layer_names(parsed.read_text(encoding="utf-8"))
+            try:
+                names = parse_layer_names(parsed.read_text(encoding="utf-8"))
+            except UnicodeDecodeError as err:
+                raise RenderError(f"keymap parse wrote text that is not UTF-8 ({err})") from err
             if not names:
                 raise RenderError("keymap-drawer found no layers in the keymap")
             layers = tuple(
@@ -443,13 +467,24 @@ class StateDocument(TypedDict):
     layers: list[LayerDocument]
 
 
+class UnknownStateDocument(TypedDict):
+    sha: None
+    firmware: str
+    flashed_at: str
+    reason: str
+
+
+def utc_timestamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def build_state(
     firmware: Firmware, keymap: Keymap, renders: Path, layers: Sequence[Layer], flashed_at: datetime
 ) -> StateDocument:
     return {
         "sha": keymap.sha,
         "firmware": firmware.path.name,
-        "flashed_at": flashed_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "flashed_at": utc_timestamp(flashed_at),
         "keymap_source": keymap.origin,
         "renders_dir": str(renders),
         "layers": [
@@ -458,7 +493,18 @@ def build_state(
     }
 
 
-def write_state(path: Path, document: StateDocument) -> None:
+def build_unknown_state(
+    firmware: Firmware, reason: str, flashed_at: datetime
+) -> UnknownStateDocument:
+    return {
+        "sha": None,
+        "firmware": firmware.path.name,
+        "flashed_at": utc_timestamp(flashed_at),
+        "reason": reason,
+    }
+
+
+def write_state(path: Path, document: StateDocument | UnknownStateDocument) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
@@ -601,7 +647,7 @@ class Flasher:
                 if isinstance(prepared, PreparedRecord):
                     shutil.rmtree(prepared.staging, ignore_errors=True)
             if isinstance(prepared, Skipped):
-                self.__say(f"The flashed keymap was not recorded: {prepared.reason}.")
+                status |= self.__forget(firmware, prepared)
             if not self.__watcher.wait_until_gone(volume, DRIVE_GONE_TIMEOUT_S):
                 self.__say(
                     f"warning: {volume} is still mounted; the bootloader may not have taken the image"
@@ -662,6 +708,23 @@ class Flasher:
         self.__say(
             f"Recorded keymap {prepared.keymap.sha} in {self.__state_file}; renders in {renders}."
         )
+        return 0
+
+    def __forget(self, firmware: Firmware, skipped: Skipped) -> int:
+        self.__say(f"The flashed keymap was not recorded: {skipped.reason}.")
+        if not self.__state_file.exists():
+            return 0
+        try:
+            write_state(
+                self.__state_file, build_unknown_state(firmware, skipped.reason, self.__now())
+            )
+        except OSError as err:
+            self.__say(
+                f"warning: {self.__state_file} still names the previous keymap; "
+                f"marking it unknown failed: {err}"
+            )
+            return 1
+        self.__say(f"Marked the keymap in {self.__state_file} as unknown.")
         return 0
 
     def __say(self, message: str) -> None:
