@@ -1,8 +1,8 @@
 on:
   push:
-    paths: ["bin/flash.py", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
   pull_request:
-    paths: ["bin/flash.py", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
+    paths: ["src/**", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
   workflow_dispatch:
 
 name: Test

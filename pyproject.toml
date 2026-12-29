@@ -5,12 +5,20 @@ description = "Host-side tooling for this ZMK config: flashing and keymap render
 requires-python = ">=3.12"
 dependencies = []
 
-[tool.uv]
-package = false
+[project.scripts]
+adv360-flash = "adv360_flash.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "adv360_flash"
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "I", "UP", "C4", "SIM", "ANN", "TID251"]
@@ -32,8 +40,8 @@ suppress-none-returning = true
 [tool.pyrefly]
 python-version = "3.12"
 preset = "strict"
-search-path = ["bin"]
-project-includes = ["bin", "tests"]
+search-path = ["src"]
+project-includes = ["src", "tests"]
 
 [tool.pyrefly.errors]
 explicit-any = true
@@ -43,7 +51,6 @@ unused-ignore = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["bin"]
 addopts = "-v --strict-markers"
 
 [dependency-groups]

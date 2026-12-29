@@ -34,7 +34,7 @@ tasks:
   flash:
     desc: "Flash a half and record the keymap it carries (task flash -- [FIRMWARE] [--half left|right|both])"
     cmds:
-      - uv run --script bin/flash.py {{.CLI_ARGS}}
+      - uv run adv360-flash {{.CLI_ARGS}}
 
   clean:firmware:
     desc: Delete built firmware and keymap snapshots (keeps the build image)
