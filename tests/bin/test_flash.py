@@ -84,7 +84,7 @@ class ScriptedGit:
 class FakeKeymapDrawer:
     def __init__(
         self,
-        yaml_text: str = DRAWER_YAML,
+        yaml_text: str | bytes = DRAWER_YAML,
         *,
         failing: str | None = None,
         silent: str | None = None,
@@ -111,7 +111,11 @@ class FakeKeymapDrawer:
         if subcommand == "parse":
             source = Path(args[args.index("-z") + 1])
             self.parsed_sources.append(source.read_text(encoding="utf-8"))
-            output.write_text(self.__yaml_text, encoding="utf-8")
+            match self.__yaml_text:
+                case str(text):
+                    output.write_text(text, encoding="utf-8")
+                case bytes(data):
+                    output.write_bytes(data)
         else:
             output.write_text(f"<svg>{args[args.index('-s') + 1]}</svg>", encoding="utf-8")
         return ok()
@@ -511,6 +515,114 @@ class TestExtractFirmwareZip:
         with pytest.raises(flash.FirmwareSelectionError, match="cannot read"):
             flash.extract_firmware_zip(archive, tmp_path)
 
+    def test_damaged_lzma_member_is_a_selection_error(self, tmp_path: Path) -> None:
+        archive = tmp_path / "artifact.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_LZMA) as bundle:
+            bundle.writestr("a.uf2", b"firmware" * 512)
+        with zipfile.ZipFile(archive) as bundle:
+            member = bundle.getinfo("a.uf2")
+        damaged = bytearray(archive.read_bytes())
+        data_start = member.header_offset + 30 + len(member.filename) + len(member.extra)
+        # Past the 4-byte zip LZMA header and 5 property bytes, so the stream itself is damaged.
+        stream_start = data_start + 9
+        damaged[stream_start : stream_start + 8] = b"\xff" * 8
+        archive.write_bytes(damaged)
+
+        with pytest.raises(flash.FirmwareSelectionError, match="cannot read"):
+            flash.extract_firmware_zip(archive, tmp_path)
+
+    @pytest.mark.parametrize(
+        ("members", "clash"),
+        [
+            (
+                (f"a/{NEWER}-{SHA}-left.uf2", f"b/{NEWER}-{SHA}-left.uf2"),
+                f"{NEWER}-{SHA}-left.uf2",
+            ),
+            (
+                (f"{NEWER}-{SHA}.keymap", f"{NEWER}-{SHA.upper()}.keymap"),
+                f"{NEWER}-{SHA.upper()}.keymap",
+            ),
+            (
+                (f"{NEWER}-{SHA}-left.uf2", f"old/{NEWER}-{SHA.upper()}-left.uf2"),
+                f"{NEWER}-{SHA.upper()}-left.uf2",
+            ),
+        ],
+        ids=["same-name-two-folders", "keymap-differs-by-case", "uf2-differs-by-case"],
+    )
+    def test_clashing_member_names_are_refused_before_anything_is_written(
+        self,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+        members: tuple[str, str],
+        clash: str,
+    ) -> None:
+        archive = tmp_path / "artifact.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr(f"{NEWER}-{SHA}-right.uf2", b"RIGHT")
+            for name in members:
+                bundle.writestr(name, name.encode())
+        destination = tmp_path / "work"
+        destination.mkdir()
+        message = (
+            f"artifact.zip holds several members named {clash} ({members[0]}, {members[1]}); "
+            "unpack it and pass one file"
+        )
+
+        with pytest.raises(flash.FirmwareSelectionError) as caught:
+            flash.extract_firmware_zip(archive, destination)
+
+        assert str(caught.value) == message
+        assert list(destination.iterdir()) == []
+        assert flash.main([str(archive)]) == 2
+        assert capsys.readouterr().err == f"error: {message}\n"
+
+    def test_clashing_names_among_ignored_members_do_not_matter(self, tmp_path: Path) -> None:
+        archive = tmp_path / "artifact.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("a/readme.txt", b"one")
+            bundle.writestr("b/readme.txt", b"two")
+            bundle.writestr("a.uf2", b"image")
+        destination = tmp_path / "work"
+        destination.mkdir()
+
+        flash.extract_firmware_zip(archive, destination)
+
+        assert list(destination.iterdir()) == [destination / "a.uf2"]
+
+    @pytest.mark.parametrize(
+        ("flag_bits", "method", "cause"),
+        [
+            (0x1, zipfile.ZIP_STORED, RuntimeError),
+            (0x0, 99, NotImplementedError),
+        ],
+        ids=["encrypted", "unsupported-compression"],
+    )
+    def test_member_that_cannot_be_decoded_is_a_selection_error(
+        self, tmp_path: Path, flag_bits: int, method: int, cause: type[RuntimeError]
+    ) -> None:
+        archive = tmp_path / "artifact.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("a.uf2", b"firmware")
+        rewrite_zip_member_headers(archive, flag_bits=flag_bits, method=method)
+        with zipfile.ZipFile(archive) as bundle:
+            member = bundle.getinfo("a.uf2")
+        assert (member.flag_bits & 0x1, member.compress_type) == (flag_bits, method)
+
+        with pytest.raises(flash.FirmwareSelectionError, match="cannot read") as caught:
+            flash.extract_firmware_zip(archive, tmp_path)
+
+        assert type(caught.value.__cause__) is cause
+        assert not (tmp_path / "a.uf2").exists()
+
+
+def rewrite_zip_member_headers(archive: Path, *, flag_bits: int, method: int) -> None:
+    data = bytearray(archive.read_bytes())
+    # The flags and method sit at different offsets in the local and central directory headers.
+    for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        start = data.index(signature) + offset
+        data[start : start + 4] = flag_bits.to_bytes(2, "little") + method.to_bytes(2, "little")
+    archive.write_bytes(data)
+
 
 class TestResolveKeymap:
     def test_firmware_without_a_commit_is_skipped(self, tmp_path: Path) -> None:
@@ -674,6 +786,31 @@ layers:
 
         assert flash.parse_layer_names(yaml_text) == ("Base", "Fn")
 
+    def test_inline_layer_with_a_quoted_name_is_listed_under_that_name(self) -> None:
+        yaml_text = "layers:\n  'a: b': [A, B]\n  Fn: [C]\n"
+
+        assert flash.parse_layer_names(yaml_text) == ("a: b", "Fn")
+
+    def test_colons_inside_inline_keys_do_not_become_part_of_the_name(self) -> None:
+        yaml_text = "layers:\n  Base: [A, 'x: y', ': ', 'z:']\n  Fn: ['b: c', D]\n"
+
+        assert flash.parse_layer_names(yaml_text) == ("Base", "Fn")
+
+    def test_wrapped_inline_layer_is_listed_once_and_the_next_layer_is_found(self) -> None:
+        yaml_text = """\
+layers:
+  Base: [A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y,
+    Z, 'key: value', Fn]
+  Fn:
+  - F1
+  - {type: held}
+combos:
+- p: [0, 1]
+  k: Esc
+"""
+
+        assert flash.parse_layer_names(yaml_text) == ("Base", "Fn")
+
     @pytest.mark.parametrize(
         ("key", "name"),
         [
@@ -769,6 +906,18 @@ class TestKeymapRenderer:
 
         with pytest.raises(flash.RenderError, match=reason):
             renderer.render(KEYMAP_TEXT, tmp_path)
+
+    def test_parse_output_that_is_not_utf8_is_a_render_error_before_any_draw(
+        self, tmp_path: Path
+    ) -> None:
+        drawer = FakeKeymapDrawer(b"layers:\n  Base: [\xff]\n")
+        renderer = flash.KeymapRenderer(drawer, tmp_path / "layout.dtsi")
+
+        with pytest.raises(flash.RenderError, match="not UTF-8"):
+            renderer.render(KEYMAP_TEXT, tmp_path)
+
+        assert [call[6] for call in drawer.calls] == ["parse"]
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestXdgPaths:
@@ -1321,6 +1470,231 @@ class TestFlasher:
 
         assert rig.render_entries() == []
         assert rig.bootloader.received == []
+
+
+PREVIOUS_RECORD = json.dumps({"sha": SHA, "firmware": f"{OLDER}-{SHA}-left.uf2"}) + "\n"
+
+
+def seed_previous_record(rig: Rig) -> Path:
+    rig.state_file.parent.mkdir(parents=True)
+    rig.state_file.write_text(PREVIOUS_RECORD, encoding="utf-8")
+    return touch(rig.renders / SHA / "00-Base.svg", b"<svg>previous</svg>")
+
+
+def assert_previous_renders_untouched(rig: Rig, previous_svg: Path) -> None:
+    assert rig.render_entries() == [SHA]
+    assert list(previous_svg.parent.iterdir()) == [previous_svg]
+    assert previous_svg.read_bytes() == b"<svg>previous</svg>"
+
+
+def refuse_replace(monkeypatch: pytest.MonkeyPatch, *, times: int) -> None:
+    real_replace = os.replace
+    failures = [OSError("disk full") for _ in range(times)]
+
+    def replace(source: str, destination: Path) -> None:
+        if failures:
+            raise failures.pop()
+        real_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+
+@dataclass(frozen=True)
+class Unrecordable:
+    """A left half whose keymap cannot be recorded; `reason` may name {name} and {snapshot}."""
+
+    reason: str
+    sha: str = SHA
+    snapshot: bytes | None = KEYMAP_TEXT.encode()
+    yaml_text: str | bytes = DRAWER_YAML
+    failing: str | None = None
+
+    def arrange(self, tmp_path: Path) -> tuple[Path, Rig, str]:
+        left = touch(tmp_path / "firmware" / f"{NEWER}-{self.sha}-left.uf2", b"LEFT IMAGE")
+        snapshot = firmware_at(left).snapshot_path
+        if self.snapshot is not None:
+            snapshot.write_bytes(self.snapshot)
+        rig = make_rig(tmp_path, drawer=FakeKeymapDrawer(self.yaml_text, failing=self.failing))
+        return left, rig, self.reason.format(name=left.name, snapshot=snapshot)
+
+
+UNRECORDABLE = [
+    pytest.param(
+        Unrecordable("{name} carries no commit (xxxxxx: built outside git)", sha="xxxxxx"),
+        id="no-commit",
+    ),
+    pytest.param(
+        Unrecordable(
+            f"there is no keymap snapshot {NEWER}-{SHA}.keymap next to the firmware, "
+            "and git fetch origin failed: offline",
+            snapshot=None,
+        ),
+        id="no-keymap-source",
+    ),
+    pytest.param(
+        Unrecordable(
+            "rendering failed: keymap draw failed: ValueError: bad keymap", failing="draw"
+        ),
+        id="render-fails",
+    ),
+    pytest.param(
+        Unrecordable(
+            "the keymap snapshot {snapshot} is not UTF-8 text "
+            "('utf-8' codec can't decode byte 0xff in position 0: invalid start byte)",
+            snapshot=b"\xff damaged",
+        ),
+        id="snapshot-not-utf8",
+    ),
+    pytest.param(
+        Unrecordable(
+            "rendering failed: keymap parse wrote text that is not UTF-8 "
+            "('utf-8' codec can't decode byte 0xff in position 0: invalid start byte)",
+            yaml_text=b"\xff",
+        ),
+        id="parse-output-not-utf8",
+    ),
+]
+
+
+class TestFlasherWithAPreviousRecord:
+    @pytest.mark.parametrize("case", UNRECORDABLE)
+    def test_unrecordable_left_flash_marks_the_keymap_unknown(
+        self, tmp_path: Path, case: Unrecordable
+    ) -> None:
+        left, rig, reason = case.arrange(tmp_path)
+        previous_svg = seed_previous_record(rig)
+
+        status = rig.flash(left)
+
+        assert status == 0
+        assert rig.bootloader.received == [(left.name, b"LEFT IMAGE")]
+        assert json.loads(rig.state_file.read_text(encoding="utf-8")) == {
+            "sha": None,
+            "firmware": left.name,
+            "flashed_at": "2026-03-03T22:06:07Z",
+            "reason": reason,
+        }
+        assert list(rig.state_file.parent.iterdir()) == [rig.state_file]
+        assert_previous_renders_untouched(rig, previous_svg)
+        assert f"Marked the keymap in {rig.state_file} as unknown." in rig.out.getvalue()
+
+    def test_right_half_flashed_after_an_unknown_left_leaves_the_record_naming_the_left(
+        self, tmp_path: Path
+    ) -> None:
+        left, right = build_with_snapshot(tmp_path / "firmware")
+        rig = make_rig(tmp_path, drawer=FakeKeymapDrawer(failing="draw"))
+        seed_previous_record(rig)
+
+        status = rig.flash(left, right)
+
+        assert status == 0
+        record = json.loads(rig.state_file.read_text(encoding="utf-8"))
+        assert (record["sha"], record["firmware"]) == (None, left.name)
+        assert rig.out.getvalue().count("as unknown") == 1
+
+    @pytest.mark.parametrize("fault", ["drive-timeout", "copy-fails"])
+    def test_unrecordable_left_that_is_not_flashed_keeps_the_previous_record(
+        self, tmp_path: Path, fault: str
+    ) -> None:
+        left = touch(tmp_path / f"{NEWER}-xxxxxx-left.uf2", b"LEFT IMAGE")
+        rig = make_rig(tmp_path, connects=fault != "drive-timeout")
+        previous_svg = seed_previous_record(rig)
+        if fault == "copy-fails":
+            (tmp_path / "volumes" / "ADV360PRO").rmdir()
+
+        status = rig.flash(left)
+
+        assert status == 1
+        assert rig.state_file.read_text(encoding="utf-8") == PREVIOUS_RECORD
+        assert_previous_renders_untouched(rig, previous_svg)
+        assert "unknown" not in rig.out.getvalue()
+
+    @pytest.mark.parametrize("obstacle", ["write-fails", "read-only-directory"])
+    def test_record_that_cannot_be_marked_unknown_is_reported_and_flashing_goes_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, obstacle: str
+    ) -> None:
+        left, right = build_with_snapshot(tmp_path / "firmware")
+        rig = make_rig(tmp_path, drawer=FakeKeymapDrawer(failing="draw"))
+        seed_previous_record(rig)
+        if obstacle == "write-fails":
+            refuse_replace(monkeypatch, times=1)
+        else:
+            rig.state_file.parent.chmod(0o500)
+
+        try:
+            status = rig.flash(left, right)
+        finally:
+            rig.state_file.parent.chmod(0o700)
+
+        assert status == 1
+        assert [name for name, _ in rig.bootloader.received] == [left.name, right.name]
+        assert rig.state_file.read_text(encoding="utf-8") == PREVIOUS_RECORD
+        assert list(rig.state_file.parent.iterdir()) == [rig.state_file]
+        output = rig.out.getvalue()
+        assert (
+            f"warning: {rig.state_file} still names the previous keymap; marking it unknown failed: "
+            in output
+        )
+        assert "as unknown" not in output
+
+    @pytest.mark.parametrize("half_sha", [SHA, "xxxxxx"], ids=["with-commit", "without-commit"])
+    def test_right_half_only_leaves_the_previous_record_alone(
+        self, tmp_path: Path, half_sha: str
+    ) -> None:
+        right = touch(tmp_path / f"{NEWER}-{half_sha}-right.uf2", b"RIGHT IMAGE")
+        rig = make_rig(tmp_path)
+        previous_svg = seed_previous_record(rig)
+
+        status = rig.flash(right)
+
+        assert status == 0
+        assert rig.state_file.read_text(encoding="utf-8") == PREVIOUS_RECORD
+        assert_previous_renders_untouched(rig, previous_svg)
+        assert "not recorded" not in rig.out.getvalue()
+
+    @pytest.mark.parametrize("step", ["promoting-renders", "writing-state"])
+    def test_failure_to_record_a_flashed_keymap_marks_it_unknown(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+    ) -> None:
+        left, _ = build_with_snapshot(tmp_path / "firmware")
+        rig = make_rig(tmp_path)
+        seed_previous_record(rig)
+
+        def refuse_promotion(staging: Path, root: Path, sha: str) -> Path:
+            raise OSError("disk full")
+
+        if step == "promoting-renders":
+            monkeypatch.setattr(flash, "promote_renders", refuse_promotion)
+        else:
+            refuse_replace(monkeypatch, times=1)
+
+        status = rig.flash(left)
+
+        assert status == 1
+        assert rig.bootloader.received == [(left.name, b"LEFT IMAGE")]
+        assert json.loads(rig.state_file.read_text(encoding="utf-8")) == {
+            "sha": None,
+            "firmware": left.name,
+            "flashed_at": "2026-03-03T22:06:07Z",
+            "reason": "recording the keymap failed: disk full",
+        }
+        assert list(rig.state_file.parent.iterdir()) == [rig.state_file]
+        assert "Recorded keymap" not in rig.out.getvalue()
+
+    def test_record_that_can_be_neither_written_nor_marked_unknown_is_reported(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        left, _ = build_with_snapshot(tmp_path / "firmware")
+        rig = make_rig(tmp_path)
+        seed_previous_record(rig)
+        refuse_replace(monkeypatch, times=2)
+
+        status = rig.flash(left)
+
+        assert status == 1
+        assert rig.state_file.read_text(encoding="utf-8") == PREVIOUS_RECORD
+        assert list(rig.state_file.parent.iterdir()) == [rig.state_file]
+        assert "still names the previous keymap" in rig.out.getvalue()
 
 
 class TestCommandLine:
