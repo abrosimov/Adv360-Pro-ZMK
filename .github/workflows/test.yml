@@ -1,0 +1,29 @@
+on:
+  push:
+    paths: ["bin/flash.py", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
+  pull_request:
+    paths: ["bin/flash.py", "tests/**", "pyproject.toml", "uv.lock", ".github/workflows/test.yml"]
+  workflow_dispatch:
+
+name: Test
+
+jobs:
+  flash-helper:
+    runs-on: ubuntu-latest
+    name: Flash helper
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+      - name: Sync the locked dev tools
+        run: uv sync --locked
+      - name: Lint
+        run: uv run --locked ruff check .
+      - name: Format
+        run: uv run --locked ruff format --check .
+      - name: Type check
+        run: uv run --locked pyrefly check
+      - name: Unit tests
+        run: uv run --locked pytest
