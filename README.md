@@ -61,13 +61,13 @@ sudo apt-get install docker make
 ### Building the firmware
 
 1. Execute `make` to build firmware for both halves or `make left` to only build firmware for the left hand side.
-2. Check the `firmware` directory for the latest firmware build. The first part of the filename is the timestamp when the firmware was built. Each build also leaves `<timestamp>-<commit>.keymap`, the keymap it was built from, which `make flash` uses to record the flashed keymap.
+2. Check the `firmware` directory for the latest firmware build. The first part of the filename is the timestamp when the firmware was built.
 
 ### Cleanup
 
 The built docker container and compiled firmware files can be deleted with `make clean`. This might be necessary if you updated your fork from V2.0 to V3.0 and are encountering build failures.
 
-Creating the docker container takes some time. Therefore `make clean_firmware` can be used to only clean firmware (and the keymap snapshots next to it) without removing the docker container. Similarly `make clean_image` can be used to remove the docker container without removing compiled firmware files.
+Creating the docker container takes some time. Therefore `make clean_firmware` can be used to only clean firmware without removing the docker container. Similarly `make clean_image` can be used to remove the docker container without removing compiled firmware files.
 
 ## Flashing firmware
 
@@ -90,26 +90,6 @@ Follow the programming instruction on page 8 of the [Quick Start Guide](https://
 > Note: There are also physical reset buttons on both keyboards which can be used to enter and exit the bootloader mode. Their location is described in section 2.7 on page 9 in the [User Manual](https://kinesis-ergo.com/wp-content/uploads/Advantage360-ZMK-KB360-PRO-Users-Manual-v3-10-23.pdf) and use is described in section 5.9 on page 14. 
 
 > Note: Some operating systems wont always treat the drive as ejected after the settings-reset file is flashed or may throw a spurious error, this doesn't mean that the flashing process has failed.
-
-### Flashing with `make flash` (macOS)
-
-`make flash` copies the firmware for you and, after flashing the left half, records on the Mac which keymap the keyboard now holds. It needs [uv](https://docs.astral.sh/uv/) (`brew install uv`); no container.
-
-```shell
-make flash                                                  # newest left/right pair in firmware/
-make flash HALF=left                                        # one half only: left, right or both (default)
-make flash FIRMWARE=~/Downloads/firmware-clique.zip         # a CI artifact as downloaded
-make flash FIRMWARE=firmware/202612291200-7f9b576-left-clique.uf2  # one file; its name gives the half
-```
-
-`FIRMWARE` may be a `.uf2` file, a directory or a downloaded CI artifact `.zip`; for a directory or a zip the newest build is used, and a zip holding two `.uf2` or `.keymap` files of the same name is refused. Both halves are flashed left first: the script asks you to put each half into the bootloader (Mod+macro1 for the left, Mod+macro3 for the right, or the reset button), waits up to 120 seconds for a newly mounted drive that contains `INFO_UF2.TXT` and copies the file onto it. The drive disconnecting straight after the copy is expected. Drives that were already mounted before the prompt are ignored, so re-enter the bootloader if one was left mounted. You can also run the script directly: `bin/flash.py --help`.
-
-After the left half is flashed, the script renders every layer of the keymap built into that firmware with [keymap-drawer](https://github.com/caksoylar/keymap-drawer) and records it:
-
-* `~/.local/state/keyboard/adv360.json` holds the commit, the firmware file name, the time it was flashed (UTC), where the keymap came from (`snapshot` or `git`), the render directory and the list of layers.
-* `~/.local/share/keyboard/adv360/<commit>/` holds one SVG per layer, named `<index>-<display-name>.svg` (for example `05-Sym.svg`).
-
-`XDG_STATE_HOME` and `XDG_DATA_HOME` replace `~/.local/state` and `~/.local/share` when set. The keymap is taken from the snapshot a local build writes next to its firmware (`firmware/<timestamp>-<commit>.keymap`, a copy of `config/adv360.keymap` at build time, including uncommitted edits), otherwise from `config/adv360.keymap` at that commit in git (fetched from `origin` if the commit is not local). If neither is available, or the firmware was built without git (commit `xxxxxx`), or rendering fails, the half is still flashed and the script says why; nothing is recorded, but an existing `adv360.json` is replaced by one that says the flashed keymap is unknown (`sha` is `null`, with the firmware file name, the time and the reason), so it no longer names a keymap that is not on the keyboard. The same happens when the renders or the record cannot be written, which also makes the script exit with an error. The renders of earlier keymaps are kept. The physical layout of the renders is `config/boards/arm/adv360/adv360-layouts.dtsi` from the working tree.
 
 ### Upgrading from V2 to V3
 
