@@ -704,6 +704,7 @@ class Flasher:
             )
         except OSError as err:
             self.__say(f"warning: flashed, but recording the keymap failed: {err}")
+            self.__mark_unknown(firmware, f"recording the keymap failed: {err}")
             return 1
         self.__say(
             f"Recorded keymap {prepared.keymap.sha} in {self.__state_file}; renders in {renders}."
@@ -712,12 +713,13 @@ class Flasher:
 
     def __forget(self, firmware: Firmware, skipped: Skipped) -> int:
         self.__say(f"The flashed keymap was not recorded: {skipped.reason}.")
+        return self.__mark_unknown(firmware, skipped.reason)
+
+    def __mark_unknown(self, firmware: Firmware, reason: str) -> int:
         if not self.__state_file.exists():
             return 0
         try:
-            write_state(
-                self.__state_file, build_unknown_state(firmware, skipped.reason, self.__now())
-            )
+            write_state(self.__state_file, build_unknown_state(firmware, reason, self.__now()))
         except OSError as err:
             self.__say(
                 f"warning: {self.__state_file} still names the previous keymap; "
