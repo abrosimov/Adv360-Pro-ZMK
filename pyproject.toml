@@ -40,7 +40,7 @@ suppress-none-returning = true
 [tool.pyrefly]
 python-version = "3.12"
 preset = "strict"
-search-path = ["src"]
+search-path = ["src", "."]
 project-includes = ["src", "tests"]
 
 [tool.pyrefly.errors]
