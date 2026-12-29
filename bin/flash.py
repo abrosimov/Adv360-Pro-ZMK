@@ -5,6 +5,7 @@
 # ///
 import argparse
 import json
+import lzma
 import os
 import re
 import shutil
@@ -19,6 +20,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal, Protocol, TextIO, TypedDict
+
+if sys.version_info >= (3, 14):
+    from compression.zstd import ZstdError
+
+    DECOMPRESSION_ERRORS: Final[tuple[type[Exception], ...]] = (
+        zlib.error,
+        lzma.LZMAError,
+        ZstdError,
+    )
+else:
+    DECOMPRESSION_ERRORS: Final[tuple[type[Exception], ...]] = (zlib.error, lzma.LZMAError)
 
 type Half = Literal["left", "right"]
 type HalfChoice = Literal["left", "right", "both"]
@@ -201,7 +213,7 @@ def extract_firmware_zip(archive: Path, destination: Path) -> Path:
             for member in firmware_members(archive, bundle.infolist()):
                 (destination / Path(member.filename).name).write_bytes(bundle.read(member))
     # RuntimeError covers encrypted members and NotImplementedError (unsupported compression).
-    except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError, OSError) as err:
+    except (zipfile.BadZipFile, *DECOMPRESSION_ERRORS, EOFError, RuntimeError, OSError) as err:
         raise FirmwareSelectionError(f"cannot read {archive}: {err}") from err
     return destination
 
