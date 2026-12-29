@@ -1,17 +1,17 @@
-# Flashing with `make flash` (macOS)
+# Flashing with `task flash` (macOS)
 
-`make flash` and the keymap snapshot are defined in `GNUmakefile`, which GNU make reads before the upstream `Makefile` and which includes it unchanged. Each local build (`make`, `make left`) also leaves `firmware/<timestamp>-<commit>.keymap`, a copy of `config/adv360.keymap` taken before the build; `make clean_firmware` removes these snapshots with the firmware.
+Local work goes through [Task](https://taskfile.dev) (`brew install go-task`); `task --list` shows every task. `Taskfile.yml` calls the upstream `Makefile` unchanged for the build itself, and `make` stays usable on its own as the legacy route. `task build` and `task build:left` also leave `firmware/<timestamp>-<commit>.keymap`, a copy of `config/adv360.keymap` taken before the build; plain `make` does not, so `task flash` then takes the keymap from git at the firmware's commit. `task clean:firmware` removes the snapshots with the firmware.
 
-`make flash` copies the firmware for you and, after flashing the left half, records on the Mac which keymap the keyboard now holds. It needs [uv](https://docs.astral.sh/uv/) (`brew install uv`); no container.
+`task flash` copies the firmware for you and, after flashing the left half, records on the Mac which keymap the keyboard now holds. It needs [uv](https://docs.astral.sh/uv/) (`brew install uv`); no container.
 
 ```shell
-make flash                                                  # newest left/right pair in firmware/
-make flash HALF=left                                        # one half only: left, right or both (default)
-make flash FIRMWARE=~/Downloads/firmware-clique.zip         # a CI artifact as downloaded
-make flash FIRMWARE=firmware/202612291200-7f9b576-left-clique.uf2  # one file; its name gives the half
+task flash                                                   # newest left/right pair in firmware/
+task flash -- --half left                                    # one half only: left, right or both (default)
+task flash -- ~/Downloads/firmware-clique.zip                # a CI artifact as downloaded
+task flash -- firmware/202612291200-7f9b576-left-clique.uf2  # one file; its name gives the half
 ```
 
-`FIRMWARE` may be a `.uf2` file, a directory or a downloaded CI artifact `.zip`; for a directory or a zip the newest build is used, and a zip holding two `.uf2` or `.keymap` files of the same name is refused. Both halves are flashed left first: the script asks you to put each half into the bootloader (Mod+macro1 for the left, Mod+macro3 for the right, or the reset button), waits up to 120 seconds for a newly mounted drive that contains `INFO_UF2.TXT` and copies the file onto it. The drive disconnecting straight after the copy is expected. Drives that were already mounted before the prompt are ignored, so re-enter the bootloader if one was left mounted. You can also run the script directly: `bin/flash.py --help`.
+The firmware argument may be a `.uf2` file, a directory or a downloaded CI artifact `.zip`; for a directory or a zip the newest build is used, and a zip holding two `.uf2` or `.keymap` files of the same name is refused. Both halves are flashed left first: the script asks you to put each half into the bootloader (Mod+macro1 for the left, Mod+macro3 for the right, or the reset button), waits up to 120 seconds for a newly mounted drive that contains `INFO_UF2.TXT` and copies the file onto it. The drive disconnecting straight after the copy is expected. Drives that were already mounted before the prompt are ignored, so re-enter the bootloader if one was left mounted. You can also run the script directly: `bin/flash.py --help`.
 
 After the left half is flashed, the script renders every layer of the keymap built into that firmware with [keymap-drawer](https://github.com/caksoylar/keymap-drawer) and records it:
 

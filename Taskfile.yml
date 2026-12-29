@@ -1,0 +1,63 @@
+# Local entry point for building, flashing and checking this config.
+# The build itself stays in the upstream Makefile, which is called unchanged so
+# that updates from upstream keep working here; `make` alone still builds, but
+# without the keymap snapshot that `task flash` records.
+version: "3"
+
+tasks:
+  build:
+    desc: Build both halves into firmware/, with the keymap snapshot
+    cmds:
+      - task: build-target
+        vars: {TARGET: all}
+
+  build:left:
+    desc: Build the left half only, with the keymap snapshot
+    cmds:
+      - task: build-target
+        vars: {TARGET: left}
+
+  build-target:
+    internal: true
+    vars:
+      TIMESTAMP:
+        sh: date -u +"%Y%m%d%H%M"
+      COMMIT:
+        sh: git rev-parse --short HEAD 2>/dev/null || echo xxxxxx
+    cmds:
+      # Taken before the build, so the snapshot matches the firmware even when
+      # config/adv360.keymap has uncommitted edits. TIMESTAMP and COMMIT are
+      # passed to make so both carry the same name.
+      - cp config/adv360.keymap firmware/{{.TIMESTAMP}}-{{.COMMIT}}.keymap
+      - make {{.TARGET}} TIMESTAMP={{.TIMESTAMP}} COMMIT={{.COMMIT}}
+
+  flash:
+    desc: "Flash a half and record the keymap it carries (task flash -- [FIRMWARE] [--half left|right|both])"
+    cmds:
+      - uv run --script bin/flash.py {{.CLI_ARGS}}
+
+  clean:firmware:
+    desc: Delete built firmware and keymap snapshots (keeps the build image)
+    cmds:
+      - make clean_firmware
+      - rm -f firmware/*.keymap
+
+  clean:image:
+    desc: Remove the build image only
+    cmds:
+      - make clean_image
+
+  clean:
+    desc: Delete firmware, snapshots and the build image
+    cmds:
+      - task: clean:firmware
+      - task: clean:image
+
+  check:
+    desc: Lint, type check and test the flash helper
+    cmds:
+      - uv sync --locked
+      - uv run --locked ruff check .
+      - uv run --locked ruff format --check .
+      - uv run --locked pyrefly check
+      - uv run --locked pytest
