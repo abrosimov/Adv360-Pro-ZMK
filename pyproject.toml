@@ -1,0 +1,61 @@
+[project]
+name = "adv360-pro-zmk-tools"
+version = "0.0.0"
+description = "Host-side tooling for this ZMK config: flashing and keymap renders"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+adv360-flash = "adv360_flash.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "adv360_flash"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP", "C4", "SIM", "ANN", "TID251"]
+ignore = ["E501"]
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = false
+suppress-none-returning = true
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.cast".msg = "Use TypeIs, match or a generated type."
+"pytest.skip".msg = "Tests never skip; select environment-dependent tests by marker."
+"pytest.importorskip".msg = "A missing dependency fails the run."
+"pytest.xfail".msg = "Tests never expect failure; land the fix with the test."
+"pytest.mark.skip".msg = "Tests never skip; select environment-dependent tests by marker."
+"pytest.mark.skipif".msg = "Tests never skip; select environment-dependent tests by marker."
+"pytest.mark.xfail".msg = "Tests never expect failure; land the fix with the test."
+
+[tool.pyrefly]
+python-version = "3.12"
+preset = "strict"
+search-path = ["src", "."]
+project-includes = ["src", "tests"]
+
+[tool.pyrefly.errors]
+explicit-any = true
+no-any-return = true
+redundant-cast = true
+unused-ignore = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --strict-markers"
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.5.3",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]

@@ -13,12 +13,14 @@ There is no application source to compile in this repo. The ZMK application, Zep
 Two paths, both produce `left.uf2` + `right.uf2`:
 
 - **GitHub Actions** (`.github/workflows/build.yml`) — push any commit; download the artifact. Builds two variants: `firmware-no-clique` and `firmware-clique` (the latter enables ZMK Studio).
-- **Local container** (`Makefile`, needs Docker or Podman — Podman preferred if both present, plus `make`):
-  - `make` — build both halves → `firmware/*.uf2`
-  - `make left` — build left half only
-  - `make clean_firmware` — delete `firmware/*.uf2` (keeps the build image)
-  - `make clean_image` — remove the Docker image only
-  - `make clean` — both of the above
+- **Local container** (needs Docker or Podman — Podman preferred if both present — plus [Task](https://taskfile.dev) and `make`). `Taskfile.yml` is the entry point; the upstream `Makefile` does the build and stays usable directly as the legacy route (`make`, `make left`, `make clean*`), without keymap snapshots:
+  - `task build` — build both halves → `firmware/*.uf2`, plus the keymap snapshot `firmware/<timestamp>-<commit>.keymap` (a copy of `config/adv360.keymap` taken before the build; `COMMIT` is `xxxxxx` outside git). It runs `make all` with the same `TIMESTAMP` and `COMMIT`, so the names match
+  - `task build:left` — build left half only (also writes the snapshot)
+  - `task flash -- [<file.uf2|dir|artifact.zip>] [--half left|right|both]` — flash via the `adv360-flash` command (see below); default `firmware/`, both halves, left first
+  - `task clean:firmware` — delete `firmware/*.uf2` and `firmware/*.keymap` (keeps the build image)
+  - `task clean:image` — remove the Docker image only
+  - `task clean` — both of the above
+  - `task check` — ruff, pyrefly and pytest for `src/adv360_flash/`, as CI runs them
 
 Under the hood the container runs `bin/build.sh`, which calls `west build -s zmk/app -b adv360_left|adv360_right -- -DZMK_CONFIG=/app/config`. To build a single board directly inside a ZMK-toolchain environment (e.g. debugging one half):
 
@@ -70,6 +72,19 @@ When a setting affects both modules (e.g. indicator colour), change **both** `ad
 
 ## Conventions
 
-- Firmware output (`firmware/*.uf2`) is gitignored.
+- Firmware output (`firmware/*.uf2`) and the keymap snapshots (`firmware/*.keymap`, ignored by `firmware/.gitignore`) are gitignored.
+- Keep upstream files untouched, so updates from upstream (KinesisCorporation/Adv360-Pro-ZMK) merge without conflicts: `Makefile`, `README.md`, the root `.gitignore`, `bin/*.sh`, `Dockerfile` and `.github/workflows/build.yml` stay as upstream ships them. Local tasks go into `Taskfile.yml`, which calls upstream `make` targets instead of editing their recipes, ignore rules into a `.gitignore` in the directory concerned, and documentation into `docs/` or this file.
 - The default/main branch here is `V3.0`. `UPGRADE.md` covers the V2→V3 keymap-matrix migration (the source of most user merge conflicts).
 - Flashing: put each half into bootloader (Mod+macro1 left, Mod+macro3 right, or physical reset button) and copy the matching `.uf2`; `settings-reset.uf2` at repo root clears stored settings. Full procedure in `README.md`.
+
+## `task flash` and the flashed-keymap record
+
+`adv360-flash`, the console script of the package `src/adv360_flash/` (Python ≥ 3.12, stdlib only, run by `uv run adv360-flash` from the repository), copies firmware to a half in bootloader mode. It accepts CI names `<ts>-<sha7>-left|right.uf2` and local names `<ts>-<commit>-left|right-clique.uf2`; files with other names are ignored in a directory and refused as a single argument. A CI artifact `.zip` is unpacked flat by base name; two `.uf2` or `.keymap` members with the same name (compared case-insensitively) are refused. The bootloader drive is the volume under `/Volumes` holding `INFO_UF2.TXT` that appears after the prompt; the drive vanishing right after the copy counts as success.
+
+Flashing the left half (the central half, which holds the keymap) also records which keymap is on the keyboard, for the Hammerspoon help overlay:
+
+- Keymap source for the firmware's commit: the snapshot `<ts>-<commit>.keymap` next to the `.uf2`, else `git show <commit>:config/adv360.keymap` (after `git fetch origin` if the commit is missing). No commit (`xxxxxx`), no source (a snapshot that is not UTF-8 counts as none, without falling back to git) or a failed render: the half is flashed, nothing is recorded, and the script says why; an existing state file is replaced by an unknown-keymap record (below), and earlier renders are left alone.
+- Renders: keymap-drawer, pinned in `src/adv360_flash/render.py` (`KEYMAP_DRAWER`, run through `uvx` on a pinned Python), with the physical layout `config/boards/arm/adv360/adv360-layouts.dtsi` of the repository the command runs in (`git rev-parse --show-toplevel` from the current directory, else the current directory), which also holds the default `firmware/`. One SVG per layer, `<index:02>-<display-name>.svg`, in `$XDG_DATA_HOME/keyboard/adv360/<commit>/` (default `~/.local/share/...`). Conditional layers (SymSwap, NumSwap) are drawn as ordinary layers; combos are drawn on every layer.
+- State: `$XDG_STATE_HOME/keyboard/adv360.json` (default `~/.local/state/...`) with `sha`, `firmware`, `flashed_at` (UTC ISO 8601), `keymap_source` (`snapshot` or `git`), `renders_dir` and `layers` (`index`, `name`, `file`). After an unrecordable left flash, or one whose renders or state could not be written, it holds only `sha: null`, `firmware`, `flashed_at` and `reason`; it is not created when absent. Renders are staged and moved into place, and the state is written atomically, only after the copy succeeded.
+
+User-facing description: `docs/flashing.md`. Rendering happens at flash time on the Mac, not in CI; leave `.github/workflows/build.yml` alone for this. The package and its dev tooling are declared in `pyproject.toml` (`task check`). Its modules: `firmware` (choosing the `.uf2` files), `commands` (running subprocesses), `keymap` (the keymap of a commit), `render` (keymap-drawer), `record` (renders directory and state file), `drive` (bootloader drives and the copy), `flasher` (the flash sequence) and `cli` (arguments and wiring).
